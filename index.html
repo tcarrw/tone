@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Tone SOS · iPhone</title>
+<title>Emergency Media Tone Test</title>
 <meta name="color-scheme" content="dark only"/>
 <style>
   body{margin:0;background:#0a0c12;color:#eaeaf3;font-family:-apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}
@@ -8,91 +8,64 @@
   h1{margin:0 0 8px;font-size:1.05rem}
   .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
   button{border:1px solid #2a3245;border-radius:12px;background:#151b2a;color:#eaeaf3;padding:12px 14px}
-  .pill{border:1px solid #2a3245;border-radius:999px;padding:6px 10px}
-  input[type="range"]{width:170px;accent-color:#8ad}
+  input[type="range"]{width:160px;accent-color:#8ad}
   .mini{font-size:.9rem;color:#aab}
 </style></head><body>
 <div class="wrap">
-  <h1>Tone SOS</h1>
-  <div class="mini">Tap Activate. You’ll hear a short 440 Hz beep (path check), then 128 Hz + a gentle 256 Hz harmonic and pink mix so 128 is audible on phone speakers.</div>
+  <h1>Emergency Media Tone Test</h1>
+  <div class="mini">This uses <b>HTML5 &lt;audio&gt;</b> (not WebAudio). Tap a button, you should hear sound.</div>
 
   <div class="row">
-    <button id="go">Activate Audio</button>
-    <span class="pill mini">State: <span id="state">idle</span></span>
+    <button id="beep">Play 440 Hz beep (1s)</button>
+    <button id="stop">Stop all</button>
   </div>
 
   <div class="row">
-    <label class="mini">128 level</label><input id="s128" type="range" min="0" max="100" value="75">
-    <label class="mini">256 harmonic</label><input id="sH" type="range" min="0" max="100" value="30">
-    <label class="mini">Pink mix</label><input id="sP" type="range" min="0" max="100" value="10">
-    <label class="mini">Master</label><input id="sM" type="range" min="0" max="100" value="85">
+    <button id="p128">Play 128 Hz (loop)</button>
+    <button id="pMix">Play 128 + 256 + Pink (loop)</button>
   </div>
 
   <div class="row">
-    <button id="edge">Edge 256 (9s)</button>
-    <button id="stop">Stop</button>
+    <label class="mini">128 vol</label><input id="v128" type="range" min="0" max="100" value="90">
+    <label class="mini">256 vol</label><input id="v256" type="range" min="0" max="100" value="35">
+    <label class="mini">Pink vol</label><input id="vP" type="range" min="0" max="100" value="12">
   </div>
 
-  <div class="mini" id="hint">If it ever says “suspended”, just tap anywhere once.</div>
+  <div class="mini">If you can’t hear the 440 beep after tapping, it’s a device/output issue (mute, routing, Bluetooth). If you hear the beep but not 128, use the “128 + 256 + Pink” button — phone speakers need the harmonic/texture.</div>
 </div>
+
 <script>
-(function(){
-  var ctx, gM, g128, gH, gP, osc128, oscH, pink, edgeG, edgeOsc;
-  var state=document.getElementById('state'), hint=document.getElementById('hint');
-  function setState(t){ state.textContent=t; }
-  function pinkNoise(c){
-    var b=c.createBuffer(1,c.sampleRate*2,c.sampleRate), d=b.getChannelData(0);
-    var w=0,b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
-    for(var i=0;i<d.length;i++){
-      w=Math.random()*2-1;
-      b0=0.99886*b0 + w*0.0555179; b1=0.99332*b1 + w*0.0750759;
-      b2=0.96900*b2 + w*0.1538520; b3=0.86650*b3 + w*0.3104856;
-      b4=0.55000*b4 + w*0.5329522; b5=-0.7616*b5 - w*0.0168980;
-      d[i]=b0+b1+b2+b3+b4+b5+b6 + w*0.5362; d[i]*=0.11; b6=w*0.115926;
-    } var s=c.createBufferSource(); s.buffer=b; s.loop=true; return s;
+  // Embedded WAVs (base64)
+  const A440 = "{{A440}}";
+  const A128 = "{{A128}}";
+  const A256 = "{{A256}}";
+  const PINK = "{{PINK}}";
+
+  const aBeep = new Audio(A440);
+  const a128 = new Audio(A128); a128.loop = true;
+  const a256 = new Audio(A256); a256.loop = true;
+  const aPink = new Audio(PINK); aPink.loop = true;
+
+  const v128 = document.getElementById('v128');
+  const v256 = document.getElementById('v256');
+  const vP = document.getElementById('vP');
+
+  function setVolumes(){
+    a128.volume = (+v128.value)/100;
+    a256.volume = (+v256.value)/100;
+    aPink.volume = (+vP.value)/100;
   }
-  function ramp(p,v,ms){ var t=ctx.currentTime; p.cancelScheduledValues(t); p.setTargetAtTime(v,t,Math.max(0.01,ms/1000)); }
-  function start(){
-    if(ctx) return;
-    ctx=new (window.AudioContext||window.webkitAudioContext)();
-    gM=ctx.createGain(); gM.gain.value=(+sM.value/100); gM.connect(ctx.destination);
-    g128=ctx.createGain(); gH=ctx.createGain(); gP=ctx.createGain();
-    g128.gain.value=(+s128.value/100); gH.gain.value=(+sH.value/100)*0.01; gP.gain.value=(+sP.value/100)*0.01;
-    osc128=ctx.createOscillator(); osc128.type='sine'; osc128.frequency.value=128; osc128.connect(g128).connect(gM); osc128.start();
-    oscH=ctx.createOscillator(); oscH.type='sine'; oscH.frequency.value=256; oscH.connect(gH).connect(gM); oscH.start();
-    pink=pinkNoise(ctx); pink.connect(gP).connect(gM); pink.start();
-    edgeG=ctx.createGain(); edgeG.gain.value=0; edgeG.connect(gM);
-    // 440 Hz beep to confirm audio path
-    var test=ctx.createOscillator(), tg=ctx.createGain(); test.type='sine'; test.frequency.value=440;
-    tg.gain.value=0; test.connect(tg).connect(gM); test.start();
-    ramp(tg.gain, 0.25, 80); setTimeout(function(){ ramp(tg.gain, 0, 120); setTimeout(function(){ try{test.stop();}catch(e){} },160); }, 220);
-    setState('running');
-    ['touchstart','pointerdown','visibilitychange'].forEach(function(ev){
-      window.addEventListener(ev,function(){ if(ctx && ctx.state!=='running'){ ctx.resume(); setState('running'); }},{passive:true});
-    });
-    ctx.onstatechange=function(){ setState(ctx.state); };
-  }
-  function stopAll(){
-    if(!ctx) return;
-    try{osc128.stop();oscH.stop();pink.stop();}catch(e){}
-    ctx.close(); ctx=null; setState('idle');
-  }
-  document.getElementById('go').onclick=start;
-  document.getElementById('stop').onclick=stopAll;
-  document.getElementById('edge').onclick=function(){
-    if(!ctx) return;
-    try{ if(edgeOsc){ edgeOsc.stop(); edgeOsc.disconnect(); } }catch(e){}
-    edgeOsc=ctx.createOscillator(); edgeOsc.type='sine'; edgeOsc.frequency.value=256; edgeOsc.connect(edgeG);
-    var t=ctx.currentTime; edgeG.gain.cancelScheduledValues(t); edgeG.gain.setValueAtTime(0,t);
-    ramp(edgeG.gain,0.22,200); edgeOsc.start(); setTimeout(function(){ ramp(edgeG.gain,0,900);
-      setTimeout(function(){ try{edgeOsc.stop(); edgeOsc.disconnect(); edgeOsc=null;}catch(e){} },1100);
-    },9000);
+  setVolumes();
+
+  v128.oninput = setVolumes; v256.oninput = setVolumes; vP.oninput = setVolumes;
+
+  document.getElementById('beep').onclick = async ()=>{ try{ await aBeep.play(); }catch(e){} };
+  document.getElementById('p128').onclick = async ()=>{
+    try{ a256.pause(); aPink.pause(); a256.currentTime=0; aPink.currentTime=0; await a128.play(); }catch(e){}
   };
-  var s128=document.getElementById('s128'), sH=document.getElementById('sH'), sP=document.getElementById('sP'), sM=document.getElementById('sM');
-  s128.oninput=function(){ if(ctx) ramp(g128.gain,(+this.value/100),120); };
-  sH.oninput=function(){ if(ctx) ramp(gH.gain,(+this.value/100)*0.01,120); };
-  sP.oninput=function(){ if(ctx) ramp(gP.gain,(+this.value/100)*0.01,120); };
-  sM.oninput=function(){ if(ctx) ramp(gM.gain,(+this.value/100),80); };
-})();
+  document.getElementById('pMix').onclick = async ()=>{
+    try{ await a128.play(); await a256.play(); await aPink.play(); }catch(e){}
+  };
+  document.getElementById('stop').onclick = ()=>{ [aBeep,a128,a256,aPink].forEach(a=>{try{a.pause();}catch(e){} }); };
 </script>
 </body></html>
