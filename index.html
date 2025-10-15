@@ -1,133 +1,98 @@
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Tone Tester · 128 / 174 with helpers</title>
+<title>Tone SOS · iPhone</title>
 <meta name="color-scheme" content="dark only"/>
 <style>
-  body{margin:0;background:#0a0c12;color:#eaeaf3;font-family:system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial}
-  .wrap{max-width:720px;margin:0 auto;padding:20px}
-  h1{margin:0 0 8px 0;font-size:1.1rem;opacity:.9}
+  body{margin:0;background:#0a0c12;color:#eaeaf3;font-family:-apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}
+  .wrap{max-width:560px;margin:0 auto;padding:24px}
+  h1{margin:0 0 8px;font-size:1.05rem}
   .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
-  .chip,button{border:1px solid #2a3245;border-radius:10px;background:#151b2a;color:#eaeaf3;padding:10px 12px;cursor:pointer}
-  .pill{padding:6px 9px;border-radius:999px;border:1px solid #2a3245}
-  input[type="range"]{width:180px;accent-color:#8ad}
+  button{border:1px solid #2a3245;border-radius:12px;background:#151b2a;color:#eaeaf3;padding:12px 14px}
+  .pill{border:1px solid #2a3245;border-radius:999px;padding:6px 10px}
+  input[type="range"]{width:170px;accent-color:#8ad}
   .mini{font-size:.9rem;color:#aab}
-  .ok{color:#9fe39f}.warn{color:#ffd36b}.bad{color:#ff8a8a}
-</style></head><body><div class="wrap">
-  <h1>Tone Tester</h1>
-  <div class="mini">Goal: make <strong>128 Hz</strong> feel consistent on iPhone. Start here, then we’ll mirror this engine into Sky/Sea.</div>
+</style></head><body>
+<div class="wrap">
+  <h1>Tone SOS</h1>
+  <div class="mini">Tap Activate. You’ll hear a short 440 Hz beep (path check), then 128 Hz + a gentle 256 Hz harmonic and pink mix so 128 is audible on phone speakers.</div>
 
   <div class="row">
-    <button id="start">Activate Audio</button>
+    <button id="go">Activate Audio</button>
     <span class="pill mini">State: <span id="state">idle</span></span>
   </div>
 
   <div class="row">
-    <label class="mini">Root 128</label><input id="g128" type="range" min="0" max="100" value="70">
-    <label class="mini">Carry 174</label><input id="g174" type="range" min="0" max="100" value="55">
-    <label class="mini">Master</label><input id="gM" type="range" min="0" max="100" value="85">
+    <label class="mini">128 level</label><input id="s128" type="range" min="0" max="100" value="75">
+    <label class="mini">256 harmonic</label><input id="sH" type="range" min="0" max="100" value="30">
+    <label class="mini">Pink mix</label><input id="sP" type="range" min="0" max="100" value="10">
+    <label class="mini">Master</label><input id="sM" type="range" min="0" max="100" value="85">
   </div>
 
   <div class="row">
     <button id="edge">Edge 256 (9s)</button>
-    <label class="mini">Harmonic 256</label><input id="harm" type="range" min="0" max="100" value="25">
-    <label class="mini">Pink Mix</label><input id="pink" type="range" min="0" max="100" value="8">
+    <button id="stop">Stop</button>
   </div>
 
-  <div class="row">
-    <label class="mini">Mode</label>
-    <button class="chip" data-mode="phone" id="mPhone">📱 iPhone</button>
-    <button class="chip" data-mode="cans" id="mCans">🎧 Headphones</button>
-    <span class="mini">Tip: on phone, keep <em>Harmonic</em> ≥ 15 for audibility.</span>
-  </div>
-
-  <div class="row mini">
-    <span>Status:</span>
-    <span id="diag" class="warn">Tap Activate. If it ever goes “suspended”, just tap the page once.</span>
-  </div>
+  <div class="mini" id="hint">If it ever says “suspended”, just tap anywhere once.</div>
 </div>
 <script>
 (function(){
-  var ctx, gMaster, g128, g174, gHarm, gPink, osc128, osc174, oscH, pink, edgeOsc, edgeGain;
-  var stateEl = document.getElementById('state'), diag=document.getElementById('diag');
-  var startBtn=document.getElementById('start'), edgeBtn=document.getElementById('edge');
-  var s128=document.getElementById('g128'), s174=document.getElementById('g174'), sM=document.getElementById('gM');
-  var sH=document.getElementById('harm'), sP=document.getElementById('pink');
-  var mPhone=document.getElementById('mPhone'), mCans=document.getElementById('mCans');
-  var mode='phone';
-
-  function setState(txt, cls){ stateEl.textContent=txt; stateEl.className=cls||''; }
-  function setDiag(txt, cls){ diag.textContent=txt; diag.className=cls||'mini'; }
-
-  function pinkNoise(ctx){
-    var b=ctx.createBuffer(1, ctx.sampleRate*2, ctx.sampleRate);
-    var data=b.getChannelData(0), white=0, b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
-    for(var i=0;i<data.length;i++){
-      white=Math.random()*2-1;
-      b0=0.99886*b0 + white*0.0555179;
-      b1=0.99332*b1 + white*0.0750759;
-      b2=0.96900*b2 + white*0.1538520;
-      b3=0.86650*b3 + white*0.3104856;
-      b4=0.55000*b4 + white*0.5329522;
-      b5=-0.7616*b5 - white*0.0168980;
-      data[i]=b0+b1+b2+b3+b4+b5+b6 + white*0.5362;
-      data[i]*=0.11; b6=white*0.115926;
-    }
-    var src=ctx.createBufferSource(); src.buffer=b; src.loop=true; return src;
+  var ctx, gM, g128, gH, gP, osc128, oscH, pink, edgeG, edgeOsc;
+  var state=document.getElementById('state'), hint=document.getElementById('hint');
+  function setState(t){ state.textContent=t; }
+  function pinkNoise(c){
+    var b=c.createBuffer(1,c.sampleRate*2,c.sampleRate), d=b.getChannelData(0);
+    var w=0,b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+    for(var i=0;i<d.length;i++){
+      w=Math.random()*2-1;
+      b0=0.99886*b0 + w*0.0555179; b1=0.99332*b1 + w*0.0750759;
+      b2=0.96900*b2 + w*0.1538520; b3=0.86650*b3 + w*0.3104856;
+      b4=0.55000*b4 + w*0.5329522; b5=-0.7616*b5 - w*0.0168980;
+      d[i]=b0+b1+b2+b3+b4+b5+b6 + w*0.5362; d[i]*=0.11; b6=w*0.115926;
+    } var s=c.createBufferSource(); s.buffer=b; s.loop=true; return s;
   }
-
-  function init(){
+  function ramp(p,v,ms){ var t=ctx.currentTime; p.cancelScheduledValues(t); p.setTargetAtTime(v,t,Math.max(0.01,ms/1000)); }
+  function start(){
     if(ctx) return;
     ctx=new (window.AudioContext||window.webkitAudioContext)();
-    gMaster=ctx.createGain(); gMaster.gain.value = (+sM.value/100); gMaster.connect(ctx.destination);
-
-    g128=ctx.createGain(); g128.gain.value=(+s128.value/100)*(mode==='phone'?0.9:1.0);
-    g174=ctx.createGain(); g174.gain.value=(+s174.value/100)*(mode==='phone'?0.8:1.0);
-    gHarm=ctx.createGain(); gHarm.gain.value=(+sH.value/100)*0.01; // very subtle
-    gPink=ctx.createGain(); gPink.gain.value=(+sP.value/100)*0.01;
-
-    osc128=ctx.createOscillator(); osc128.type='sine'; osc128.frequency.value=128; osc128.connect(g128).connect(gMaster); osc128.start();
-    osc174=ctx.createOscillator(); osc174.type='sine'; osc174.frequency.value=174; osc174.connect(g174).connect(gMaster); osc174.start();
-    oscH=ctx.createOscillator(); oscH.type='sine';  oscH.frequency.value=256; oscH.connect(gHarm).connect(gMaster); oscH.start();
-
-    pink=pinkNoise(ctx); pink.connect(gPink).connect(gMaster); pink.start();
-
-    edgeGain=ctx.createGain(); edgeGain.gain.value=0; edgeGain.connect(gMaster);
-
-    setState('running','ok'); setDiag('Audio running. If it drops to suspended, tap the page once.','ok');
-
+    gM=ctx.createGain(); gM.gain.value=(+sM.value/100); gM.connect(ctx.destination);
+    g128=ctx.createGain(); gH=ctx.createGain(); gP=ctx.createGain();
+    g128.gain.value=(+s128.value/100); gH.gain.value=(+sH.value/100)*0.01; gP.gain.value=(+sP.value/100)*0.01;
+    osc128=ctx.createOscillator(); osc128.type='sine'; osc128.frequency.value=128; osc128.connect(g128).connect(gM); osc128.start();
+    oscH=ctx.createOscillator(); oscH.type='sine'; oscH.frequency.value=256; oscH.connect(gH).connect(gM); oscH.start();
+    pink=pinkNoise(ctx); pink.connect(gP).connect(gM); pink.start();
+    edgeG=ctx.createGain(); edgeG.gain.value=0; edgeG.connect(gM);
+    // 440 Hz beep to confirm audio path
+    var test=ctx.createOscillator(), tg=ctx.createGain(); test.type='sine'; test.frequency.value=440;
+    tg.gain.value=0; test.connect(tg).connect(gM); test.start();
+    ramp(tg.gain, 0.25, 80); setTimeout(function(){ ramp(tg.gain, 0, 120); setTimeout(function(){ try{test.stop();}catch(e){} },160); }, 220);
+    setState('running');
     ['touchstart','pointerdown','visibilitychange'].forEach(function(ev){
-      window.addEventListener(ev, function(){ if(ctx && ctx.state!=='running'){ ctx.resume(); setState('running','ok'); } }, {passive:true});
+      window.addEventListener(ev,function(){ if(ctx && ctx.state!=='running'){ ctx.resume(); setState('running'); }},{passive:true});
     });
-    ctx.onstatechange = function(){
-      setState(ctx.state, ctx.state==='running'?'ok':(ctx.state==='suspended'?'warn':'bad'));
-    };
+    ctx.onstatechange=function(){ setState(ctx.state); };
   }
-
-  function ramp(param, value, ms){
-    var t=ctx.currentTime; param.cancelScheduledValues(t);
-    param.setTargetAtTime(value, t, Math.max(0.01, ms/1000));
+  function stopAll(){
+    if(!ctx) return;
+    try{osc128.stop();oscH.stop();pink.stop();}catch(e){}
+    ctx.close(); ctx=null; setState('idle');
   }
-
-  // UI
-  startBtn.onclick=function(){ init(); };
-  edgeBtn.onclick=function(){
+  document.getElementById('go').onclick=start;
+  document.getElementById('stop').onclick=stopAll;
+  document.getElementById('edge').onclick=function(){
     if(!ctx) return;
     try{ if(edgeOsc){ edgeOsc.stop(); edgeOsc.disconnect(); } }catch(e){}
-    edgeOsc=ctx.createOscillator(); edgeOsc.type='sine'; edgeOsc.frequency.value=256; edgeOsc.connect(edgeGain);
-    var t=ctx.currentTime; edgeGain.gain.cancelScheduledValues(t);
-    edgeGain.gain.setValueAtTime(0.0,t);
-    ramp(edgeGain.gain, 0.22*(mode==='phone'?0.7:1.0), 200);
-    edgeOsc.start();
-    setTimeout(function(){ ramp(edgeGain.gain, 0.0, 900); setTimeout(function(){ try{edgeOsc.stop(); edgeOsc.disconnect(); edgeOsc=null;}catch(e){} }, 1100); }, 9000);
+    edgeOsc=ctx.createOscillator(); edgeOsc.type='sine'; edgeOsc.frequency.value=256; edgeOsc.connect(edgeG);
+    var t=ctx.currentTime; edgeG.gain.cancelScheduledValues(t); edgeG.gain.setValueAtTime(0,t);
+    ramp(edgeG.gain,0.22,200); edgeOsc.start(); setTimeout(function(){ ramp(edgeG.gain,0,900);
+      setTimeout(function(){ try{edgeOsc.stop(); edgeOsc.disconnect(); edgeOsc=null;}catch(e){} },1100);
+    },9000);
   };
-
-  s128.oninput=function(){ if(!ctx) return; ramp(g128.gain, (+this.value/100)*(mode==='phone'?0.9:1.0), 120); };
-  s174.oninput=function(){ if(!ctx) return; ramp(g174.gain, (+this.value/100)*(mode==='phone'?0.8:1.0), 120); };
-  sM.oninput=function(){ if(!ctx) return; ramp(gMaster.gain, (+this.value/100), 80); };
-  sH.oninput=function(){ if(!ctx) return; ramp(gHarm.gain, (+this.value/100)*0.01, 120); };
-  sP.oninput=function(){ if(!ctx) return; ramp(gPink.gain, (+this.value/100)*0.01, 120); };
-
-  mPhone.onclick=function(){ mode='phone'; mPhone.classList.add('active'); mCans.classList.remove('active'); if(ctx){ s128.oninput(); s174.oninput(); } };
-  mCans.onclick=function(){ mode='cans';  mCans.classList.add('active');  mPhone.classList.remove('active'); if(ctx){ s128.oninput(); s174.oninput(); } };
+  var s128=document.getElementById('s128'), sH=document.getElementById('sH'), sP=document.getElementById('sP'), sM=document.getElementById('sM');
+  s128.oninput=function(){ if(ctx) ramp(g128.gain,(+this.value/100),120); };
+  sH.oninput=function(){ if(ctx) ramp(gH.gain,(+this.value/100)*0.01,120); };
+  sP.oninput=function(){ if(ctx) ramp(gP.gain,(+this.value/100)*0.01,120); };
+  sM.oninput=function(){ if(ctx) ramp(gM.gain,(+this.value/100),80); };
 })();
-</script></body></html>
+</script>
+</body></html>
